@@ -3,6 +3,10 @@ Main experiment runner.
 Trains Standard DQN and Failure-Aware DQN for both demand scenarios (5 seeds each),
 then evaluates all controllers across failure rates and patterns.
 Saves results as JSON for the demo artifact.
+
+Demand scenarios:
+  "real"       — Live NYC DOT traffic counts (segment 15540, Beach St, Staten Island)
+  "asymmetric" — Synthetic: N-S heavy, E-W light
 """
 
 import sys, os
@@ -14,7 +18,7 @@ from src.train import train_standard, train_failure_aware, FAILURE_RATES
 from src.evaluate import run_all_conditions
 
 SEEDS = [0, 1, 2, 3, 4]
-DEMANDS = ["balanced", "asymmetric"]
+DEMANDS = ["real", "asymmetric"]
 PATTERNS = ["intermittent", "persistent"]
 RATES = FAILURE_RATES   # [0, 0.1, 0.2, 0.3, 0.5]
 
