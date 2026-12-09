@@ -12,6 +12,9 @@ import urllib.request
 import csv
 import io
 
+# Module-level cache — fetch once per process, reuse for all 200 eval conditions
+_cached: np.ndarray | None = None
+
 
 NYC_DOT_URL = (
     "https://data.cityofnewyork.us/resource/btm5-ppia.csv"
@@ -36,19 +39,24 @@ def fetch_arrival_rates(step_duration: float = 5.0) -> np.ndarray:
     Download NYC DOT counts for segment 15540 and return an 8-element array
     of Poisson arrival rates (vehicles per simulation step, one per lane).
 
-    Falls back to hardcoded values (pre-computed from the same data) if the
-    network is unavailable.
+    Result is cached after the first call — the API is only hit once per run.
+    Falls back to hardcoded values if the network is unavailable.
     """
+    global _cached
+    if _cached is not None:
+        return _cached
     try:
         with urllib.request.urlopen(NYC_DOT_URL, timeout=10) as resp:
             text = resp.read().decode("utf-8")
         rates = _parse_csv(text, step_duration)
         print(f"[data_loader] Fetched real NYC traffic data — "
               f"rates: {np.round(rates, 4)}")
+        _cached = rates
         return rates
     except Exception as exc:
         print(f"[data_loader] Network unavailable ({exc}), using cached rates.")
-        return _cached_rates(step_duration)
+        _cached = _cached_rates(step_duration)
+        return _cached
 
 
 def _parse_csv(text: str, step_duration: float) -> np.ndarray:
