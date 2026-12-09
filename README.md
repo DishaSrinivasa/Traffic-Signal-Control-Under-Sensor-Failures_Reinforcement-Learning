@@ -11,6 +11,7 @@ traffic_rl/
 ├── src/
 │   ├── intersection_env.py   # 4-way intersection MDP (no SUMO dependency)
 │   ├── failure_model.py      # Sensor failure injection (intermittent & persistent)
+│   ├── data_loader.py        # Fetches real NYC DOT traffic counts (segment 15540)
 │   ├── dqn_agent.py          # DQN: MLP + replay buffer + Adam, pure NumPy
 │   ├── controllers.py        # Four controllers (Fixed-Time, Standard, Impute, FA-DQN)
 │   ├── train.py              # Training loops for Standard and Failure-Aware DQN
@@ -43,7 +44,7 @@ To retrain and re-evaluate from scratch (takes ~10–20 minutes):
 python run_experiments.py
 ```
 
-This trains Standard DQN and Failure-Aware DQN for two demand scenarios (`balanced`, `asymmetric`), evaluates all four controllers across five failure rates (0–50%) and two failure patterns (intermittent, persistent), and saves results to `results/experiment_results.json`.
+This trains Standard DQN and Failure-Aware DQN for two demand scenarios (`real`, `asymmetric`), evaluates all four controllers across five failure rates (0–50%) and two failure patterns (intermittent, persistent), and saves results to `results/experiment_results.json`.
 
 Pre-computed results are already included so the demo works without rerunning.
 
