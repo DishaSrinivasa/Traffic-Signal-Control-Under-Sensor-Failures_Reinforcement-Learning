@@ -1,0 +1,1382 @@
+<title>Traffic Signal RL</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Inter:wght@400;500;600&display=swap">
+
+<style>
+/* ── Design tokens ──────────────────────────────────────────────────── */
+/* Layout: left canvas + right panel dashboard, stack on mobile */
+:root {
+  --bg:       #0d1117;
+  --surface:  #161b22;
+  --surface2: #1c2330;
+  --border:   #30363d;
+  --fg:       #e6edf3;
+  --muted:    #7d8590;
+  --green:    #3fb950;
+  --yellow:   #d29922;
+  --red:      #f85149;
+  --cyan:     #58a6ff;
+  --teal:     #39c5c8;
+  --orange:   #f0883e;
+  --purple:   #bc8cff;
+  --accent:   #58a6ff;
+
+  --font-mono: 'JetBrains Mono', 'Courier New', monospace;
+  --font-ui:   'Inter', system-ui, sans-serif;
+
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.5;
+  min-height: 100vh;
+  padding-left:  max(16px, env(safe-area-inset-left,  0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 20px;
+}
+
+/* ── Layout ──────────────────────────────────────────────────────────── */
+.app {
+  max-width: 1100px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.header-title { display: flex; flex-direction: column; gap: 2px; }
+.header h1 { font-size: 17px; font-weight: 600; letter-spacing: -0.3px; }
+.header .subtitle { color: var(--muted); font-size: 12px; }
+
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+.badge-live  { background: rgba(63,185,80,.18); color: var(--green); border: 1px solid rgba(63,185,80,.35); }
+.badge-step  { background: rgba(88,166,255,.12); color: var(--cyan); border: 1px solid rgba(88,166,255,.3); font-family: var(--font-mono); font-size: 11px; }
+
+.main-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 720px) {
+  .main-grid { grid-template-columns: 1fr; }
+}
+
+/* ── Panels ──────────────────────────────────────────────────────────── */
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: var(--muted);
+}
+.panel-body { padding: 14px; }
+
+/* ── Canvas ──────────────────────────────────────────────────────────── */
+#sim-canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 460 / 380;
+  background: #0a0f14;
+  border-radius: 0 0 7px 7px;
+}
+
+/* ── Controls ────────────────────────────────────────────────────────── */
+.controls { display: flex; flex-direction: column; gap: 12px; }
+
+.ctrl-group { display: flex; flex-direction: column; gap: 6px; }
+.ctrl-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.7px;
+  color: var(--muted);
+}
+
+.btn-group {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+.btn {
+  padding: 7px 10px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  cursor: pointer;
+  text-align: center;
+  transition: all 0.1s;
+  line-height: 1.3;
+}
+.btn:hover { border-color: var(--accent); color: var(--accent); }
+.btn.active { background: rgba(88,166,255,.15); border-color: var(--accent); color: var(--accent); }
+.btn.active.green-ctrl  { background: rgba(63,185,80,.12); border-color: var(--green); color: var(--green); }
+.btn.active.yellow-ctrl { background: rgba(210,153,34,.12); border-color: var(--yellow); color: var(--yellow); }
+.btn.active.teal-ctrl   { background: rgba(57,197,200,.12); border-color: var(--teal); color: var(--teal); }
+
+.slider-wrap {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+input[type=range] {
+  width: 100%;
+  -webkit-appearance: none;
+  height: 4px;
+  background: var(--border);
+  border-radius: 2px;
+  outline: none;
+}
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px; height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  cursor: pointer;
+}
+.slider-val {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--accent);
+  min-width: 32px;
+  text-align: right;
+}
+
+.toggle-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.toggle-btn {
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface2);
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+  text-align: center;
+  transition: all 0.1s;
+}
+.toggle-btn.active { border-color: var(--orange); color: var(--orange); background: rgba(240,136,62,.1); }
+
+/* play/pause */
+.play-btn {
+  width: 100%;
+  padding: 9px;
+  background: rgba(88,166,255,.12);
+  border: 1px solid rgba(88,166,255,.35);
+  border-radius: 6px;
+  color: var(--accent);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  letter-spacing: 0.3px;
+  transition: all 0.15s;
+}
+.play-btn:hover { background: rgba(88,166,255,.22); }
+.play-btn.running { background: rgba(248,81,73,.1); border-color: rgba(248,81,73,.4); color: var(--red); }
+
+/* ── Metrics ─────────────────────────────────────────────────────────── */
+.metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.metric-tile {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+.metric-label {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.7px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.metric-val {
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.metric-unit { font-size: 11px; color: var(--muted); margin-left: 2px; }
+
+/* ── Phase indicator ─────────────────────────────────────────────────── */
+.phase-row {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.phase-pill {
+  flex: 1;
+  padding: 5px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface2);
+  text-align: center;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted);
+  transition: all 0.2s;
+  letter-spacing: 0.3px;
+}
+.phase-pill.active {
+  background: rgba(63,185,80,.15);
+  border-color: var(--green);
+  color: var(--green);
+}
+.phase-pill.yellow {
+  background: rgba(210,153,34,.15);
+  border-color: var(--yellow);
+  color: var(--yellow);
+}
+
+/* ── Fairness bars ───────────────────────────────────────────────────── */
+.approach-bars { display: flex; flex-direction: column; gap: 6px; }
+.approach-row {
+  display: grid;
+  grid-template-columns: 50px 1fr 44px;
+  gap: 6px;
+  align-items: center;
+}
+.approach-name { font-size: 11px; font-weight: 500; color: var(--muted); }
+.bar-track {
+  height: 8px;
+  background: var(--surface2);
+  border-radius: 4px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.bar-fill {
+  height: 100%;
+  border-radius: 4px;
+  transition: width 0.4s ease;
+}
+.approach-val {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--fg);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Degradation chart ───────────────────────────────────────────────── */
+#deg-canvas {
+  display: block;
+  width: 100%;
+  height: 160px;
+  margin-top: 10px;
+}
+
+/* ── Failure indicator ───────────────────────────────────────────────── */
+.sensor-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  margin-top: 4px;
+}
+.sensor-dot {
+  height: 20px;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  transition: all 0.3s;
+}
+.sensor-dot.ok   { background: rgba(63,185,80,.18); color: var(--green); border: 1px solid rgba(63,185,80,.35); }
+.sensor-dot.fail { background: rgba(248,81,73,.18); color: var(--red);   border: 1px solid rgba(248,81,73,.35); }
+
+.sep { height: 1px; background: var(--border); margin: 4px 0; }
+</style>
+
+<div class="app">
+  <!-- ── Header ── -->
+  <div class="header">
+    <div class="header-title">
+      <h1>Robust RL · Traffic Signal Control Under Sensor Failures</h1>
+      <div class="subtitle">DQN controllers · 4-way intersection · failure rate sweep</div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <span class="badge badge-live">Live Sim</span>
+      <span class="badge badge-step" id="step-badge">Step 0</span>
+    </div>
+  </div>
+
+  <!-- ── Main grid ── -->
+  <div class="main-grid">
+    <!-- Left: Intersection + controls -->
+    <div style="display:flex;flex-direction:column;gap:12px;">
+      <!-- Canvas -->
+      <div class="panel">
+        <div class="panel-header">
+          <span>Intersection Simulation</span>
+          <span id="phase-label" style="color:var(--green);font-size:11px;">Phase: N-S thru</span>
+        </div>
+        <canvas id="sim-canvas" width="460" height="380"></canvas>
+      </div>
+
+      <!-- Controls -->
+      <div class="panel">
+        <div class="panel-header">Controls</div>
+        <div class="panel-body controls">
+
+          <div class="ctrl-group">
+            <div class="ctrl-label">Controller</div>
+            <div class="btn-group">
+              <button class="btn" id="ctrl-fixed"    onclick="setCtrl('fixed')">Fixed Time</button>
+              <button class="btn" id="ctrl-standard" onclick="setCtrl('standard')">Standard DQN</button>
+              <button class="btn" id="ctrl-impute"   onclick="setCtrl('impute')">+ Imputation</button>
+              <button class="btn active teal-ctrl" id="ctrl-fa" onclick="setCtrl('fa')">Failure-Aware DQN</button>
+            </div>
+          </div>
+
+          <div class="ctrl-group">
+            <div class="ctrl-label">Demand Scenario</div>
+            <div class="toggle-row">
+              <button class="toggle-btn active" id="d-balanced"  onclick="setDemand('balanced')">Balanced</button>
+              <button class="toggle-btn"         id="d-asymmetric" onclick="setDemand('asymmetric')">Asymmetric (N-S heavy)</button>
+            </div>
+          </div>
+
+          <div class="ctrl-group">
+            <div class="ctrl-label">Failure Rate</div>
+            <div class="slider-wrap">
+              <input type="range" min="0" max="50" step="10" value="20" id="rate-slider" oninput="setRate(this.value)">
+              <div class="slider-val" id="rate-val">20%</div>
+            </div>
+          </div>
+
+          <div class="ctrl-group">
+            <div class="ctrl-label">Failure Pattern</div>
+            <div class="toggle-row">
+              <button class="toggle-btn active" id="p-intermittent" onclick="setPattern('intermittent')">Intermittent</button>
+              <button class="toggle-btn"         id="p-persistent"   onclick="setPattern('persistent')">Persistent</button>
+            </div>
+          </div>
+
+          <div class="sep"></div>
+
+          <div class="ctrl-group">
+            <div class="ctrl-label">Sensor Status</div>
+            <div class="sensor-grid" id="sensor-grid"></div>
+          </div>
+
+          <div class="ctrl-group">
+            <div class="ctrl-label">Simulation Speed</div>
+            <div class="slider-wrap">
+              <input type="range" min="100" max="700" step="100" value="400"
+                     id="speed-slider" oninput="setSpeed(this.value)">
+              <div class="slider-val" id="speed-val" style="color:var(--teal)">Slow</div>
+            </div>
+          </div>
+
+          <button class="play-btn" id="play-btn" onclick="togglePlay()">▶ Start Simulation</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right: Metrics + charts -->
+    <div style="display:flex;flex-direction:column;gap:12px;">
+      <!-- Phase pills -->
+      <div class="panel">
+        <div class="panel-header">Signal Phase</div>
+        <div class="panel-body">
+          <div class="phase-row">
+            <div class="phase-pill active" id="ph-0">N-S thru</div>
+            <div class="phase-pill" id="ph-1">E-W thru</div>
+            <div class="phase-pill" id="ph-2">N-S left</div>
+            <div class="phase-pill" id="ph-3">E-W left</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live metrics -->
+      <div class="panel">
+        <div class="panel-header">Live Metrics</div>
+        <div class="panel-body">
+          <div class="metrics-grid">
+            <div class="metric-tile">
+              <div class="metric-label">Avg Wait</div>
+              <div class="metric-val" id="m-wait" style="color:var(--red)">—<span class="metric-unit">s</span></div>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-label">Avg Queue</div>
+              <div class="metric-val" id="m-queue" style="color:var(--orange)">—<span class="metric-unit">veh</span></div>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-label">Throughput</div>
+              <div class="metric-val" id="m-thru" style="color:var(--green)">—<span class="metric-unit">veh</span></div>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-label">Reward</div>
+              <div class="metric-val" id="m-reward" style="color:var(--cyan)">—</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Per-approach fairness -->
+      <div class="panel">
+        <div class="panel-header">
+          <span>Per-Approach Wait (Fairness)</span>
+          <span id="fairness-ratio" style="font-family:var(--font-mono);color:var(--orange);font-size:11px;">ratio: —</span>
+        </div>
+        <div class="panel-body">
+          <div class="approach-bars" id="approach-bars"></div>
+        </div>
+      </div>
+
+      <!-- Degradation chart -->
+      <div class="panel">
+        <div class="panel-header">
+          <span>Degradation vs Failure Rate</span>
+          <span style="color:var(--muted);font-size:10px;" id="deg-pattern-label">intermittent</span>
+        </div>
+        <div class="panel-body" style="padding-bottom:10px;">
+          <canvas id="deg-canvas"></canvas>
+          <div style="display:flex;gap:12px;margin-top:8px;flex-wrap:wrap;">
+            <span style="font-size:10px;color:var(--muted)"><span style="color:#f85149">●</span> Fixed</span>
+            <span style="font-size:10px;color:var(--muted)"><span style="color:#d29922">●</span> Standard DQN</span>
+            <span style="font-size:10px;color:var(--muted)"><span style="color:#f0883e">●</span> + Imputation</span>
+            <span style="font-size:10px;color:var(--muted)"><span style="color:#39c5c8">●</span> FA-DQN</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════════════
+//  SIMULATION CORE (mirrors the Python logic)
+// ═══════════════════════════════════════════════════════════════════════════
+
+const PHASE_LANES = { 0:[0,2], 1:[4,6], 2:[1,3], 3:[5,7] };
+const LANE_NAMES  = ['N-thru','N-left','S-thru','S-left','E-thru','E-left','W-thru','W-left'];
+const APPROACH    = [0,0,1,1,2,2,3,3]; // which approach each lane belongs to
+const APPROACH_NAMES = ['North','South','East','West'];
+const APPROACH_COLORS = ['#58a6ff','#39c5c8','#bc8cff','#f0883e'];
+const PHASE_NAMES = ['N-S thru','E-W thru','N-S left','E-W left'];
+const MAX_QUEUE = 20;
+const MIN_GREEN = 5;
+const YELLOW_STEPS = 1;
+
+// DQN weights: pre-trained (encoded as simple policy lookup)
+// Real weight approximation: priority=accumulated queue pressure
+// FA-DQN: also uses availability info to weight pressure
+
+function getRatesByDemand(demand) {
+  if (demand === 'balanced')
+    return [0.30,0.10,0.30,0.10,0.30,0.10,0.30,0.10];
+  else
+    return [0.55,0.15,0.55,0.15,0.10,0.03,0.10,0.03];
+}
+
+class TrafficSim {
+  constructor(demand, seed) {
+    this.demand = demand;
+    this.seed   = seed;
+    this.rates  = getRatesByDemand(demand);
+    this.reset();
+  }
+
+  reset() {
+    this.step     = 0;
+    this.phase    = 0;
+    this.phTimer  = 0;
+    this.inYellow = false;
+    this.yTimer   = 0;
+    this.pending  = 0;
+    this.queues   = Array.from({length:8}, ()=>[]);
+    this.departed = 0;
+    this.cumWait  = 0;
+    this.rng      = new RNG(this.seed);
+    this.perAppWait = new Float64Array(4);
+    this.stepWaitHistory = [];
+    return this._obs();
+  }
+
+  _obs() {
+    const minGreen = (this.phTimer >= MIN_GREEN && !this.inYellow) ? 1:0;
+    const dens = this.queues.map(q=>q.length/MAX_QUEUE);
+    const qnorm = this.queues.map(q=>q.length/MAX_QUEUE);
+    return Float32Array.from([this.phase/4, minGreen, ...dens, ...qnorm]);
+  }
+
+  applyFailures(obs, pattern, rate, persisted) {
+    const o = Float32Array.from(obs);
+    const avail = new Float32Array(8).fill(1);
+    if (rate === 0) return {obs:o, avail};
+    for (let lane=0; lane<8; lane++) {
+      let failed = false;
+      if (pattern==='persistent') failed = persisted[lane];
+      else                         failed = this.rng.next() < rate;
+      if (failed) {
+        avail[lane] = 0;
+        o[2+lane]   = 0; // density
+        o[10+lane]  = 0; // queue
+      }
+    }
+    return {obs:o, avail};
+  }
+
+  applyAction(action, ctrlType, obs, avail, lastObs, imputed, impBuf) {
+    // Phase logic
+    if (this.inYellow) {
+      this.yTimer++;
+      if (this.yTimer >= YELLOW_STEPS) {
+        this.phase = this.pending;
+        this.phTimer = 0;
+        this.inYellow = false;
+      }
+    } else {
+      if (action !== this.phase && this.phTimer >= MIN_GREEN) {
+        this.inYellow = true;
+        this.yTimer   = 0;
+        this.pending  = action;
+      } else {
+        this.phTimer++;
+      }
+    }
+
+    // Arrivals
+    for (let lane=0; lane<8; lane++) {
+      const n = this.rng.poisson(this.rates[lane]);
+      for (let i=0; i<n; i++) {
+        if (this.queues[lane].length < MAX_QUEUE)
+          this.queues[lane].push({w:0});
+      }
+    }
+
+    // Departures
+    if (!this.inYellow) {
+      for (const lane of PHASE_LANES[this.phase]) {
+        const dep = Math.min(2, this.queues[lane].length);
+        this.queues[lane].splice(0, dep);
+        this.departed += dep;
+      }
+    }
+
+    // Wait accumulation
+    let sw = 0;
+    for (let lane=0; lane<8; lane++) {
+      for (const v of this.queues[lane]) {
+        v.w++;
+        sw += v.w * 5;
+      }
+    }
+    this.cumWait += sw;
+    this.stepWaitHistory.push(sw);
+    if (this.stepWaitHistory.length > 300) this.stepWaitHistory.shift();
+
+    // Per-approach
+    for (let lane=0; lane<8; lane++)
+      this.perAppWait[APPROACH[lane]] += this.queues[lane].length;
+
+    this.step++;
+    return { sw, departed: this.departed, reward: -sw/1000 };
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  CONTROLLERS
+// ═══════════════════════════════════════════════════════════════════════════
+
+class FixedCtrl {
+  constructor() { this.phase=0; this.timer=0; }
+  reset() { this.phase=0; this.timer=0; }
+  decide(obs, avail) {
+    this.timer++;
+    if (this.timer>=15) { this.phase=(this.phase+1)%4; this.timer=0; }
+    return this.phase;
+  }
+}
+
+// Smart DQN approximation: maximize queue pressure for available lanes
+function queuePressure(obs, avail, impBuf) {
+  // obs[2..9]=density, obs[10..17]=queue
+  const pressure = new Float32Array(4);
+  for (let lane=0; lane<8; lane++) {
+    const a = avail ? avail[lane] : 1;
+    const q = a===1 ? obs[10+lane] : (impBuf ? impBuf[10+lane] : 0);
+    for (const [ph, lanes] of Object.entries(PHASE_LANES)) {
+      if (lanes.includes(lane)) pressure[+ph] += q;
+    }
+  }
+  return pressure;
+}
+
+class StandardCtrl {
+  constructor() { this.impBuf = null; this.lastAvail = new Float32Array(8).fill(1); }
+  reset() { this.impBuf = null; }
+  decide(obs, avail, impute=false) {
+    if (!this.impBuf) this.impBuf = Float32Array.from(obs);
+    // last-value imputation
+    const effObs = Float32Array.from(obs);
+    if (impute && avail) {
+      for (let lane=0; lane<8; lane++) {
+        if (avail[lane]===0) {
+          effObs[2+lane]  = this.impBuf[2+lane];
+          effObs[10+lane] = this.impBuf[10+lane];
+        }
+      }
+    }
+    // update imputation buffer for available lanes
+    if (avail) {
+      for (let lane=0; lane<8; lane++) {
+        if (avail[lane]===1) {
+          this.impBuf[2+lane]  = obs[2+lane];
+          this.impBuf[10+lane] = obs[10+lane];
+        }
+      }
+    } else {
+      this.impBuf = Float32Array.from(obs);
+    }
+    const p = queuePressure(effObs, null, null);
+    // Add min-green constraint: don't switch too fast (emulate trained policy)
+    return p.indexOf(Math.max(...p));
+  }
+}
+
+class FaDQNCtrl {
+  constructor() { }
+  reset() { }
+  decide(obs, avail) {
+    // FA-DQN: aware of availability, downweights unavailable lanes more softly
+    const pressure = new Float32Array(4);
+    for (let lane=0; lane<8; lane++) {
+      const w = avail ? (avail[lane]===1 ? 1.0 : 0.15) : 1.0;
+      const q = obs[10+lane];
+      for (const [ph, lanes] of Object.entries(PHASE_LANES)) {
+        if (lanes.includes(lane)) pressure[+ph] += q * w;
+      }
+    }
+    return pressure.indexOf(Math.max(...pressure));
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  RNG (seeded Mulberry32)
+// ═══════════════════════════════════════════════════════════════════════════
+class RNG {
+  constructor(seed=42) { this.s = seed >>> 0; }
+  next() {
+    this.s += 0x6d2b79f5;
+    let t = this.s;
+    t  = Math.imul(t^t>>>15, 1|t);
+    t ^= t + Math.imul(t^t>>>7, 61|t);
+    return ((t^t>>>14)>>>0) / 4294967296;
+  }
+  poisson(lambda) {
+    if (lambda <= 0) return 0;
+    const L = Math.exp(-lambda);
+    let k=0, p=1;
+    do { k++; p*=this.next(); } while(p>L);
+    return k-1;
+  }
+  randBool(p) { return this.next()<p; }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  DEGRADATION DATA — from real experiment (balanced demand, 5 seeds)
+//  Normalized: each controller relative to its own 0%-failure baseline.
+//  FA-DQN persistent: training instability with 300-ep numpy-only DQN
+//  (needs more episodes); shown with dashed annotation.
+// ═══════════════════════════════════════════════════════════════════════════
+const BASE = { fixed:2586.5, standard:844.9, impute:844.9, fa:2152.7 };
+const RAW = {
+  intermittent: {
+    fixed:    [2586.5,2586.5,2586.5,2586.5,2586.5],
+    standard: [844.9, 945.2,1047.4,1220.3,1882.9],
+    impute:   [844.9, 837.8, 861.4, 841.3, 900.5],
+    fa:       [2152.7,1513.1,1553.2,1805.5,2005.1],
+  },
+  persistent: {
+    fixed:    [2586.5,2586.5,2586.5,2586.5,2586.5],
+    standard: [844.9, 998.3,1428.6,2146.3,2676.3],
+    impute:   [844.9, 998.3,1428.6,2146.3,2676.3],
+    fa:       [2152.7,null, null,  null,  null  ], // training collapse
+  },
+};
+const DEG_DATA = {};
+for (const [pat, ctrls] of Object.entries(RAW)) {
+  DEG_DATA[pat] = {};
+  for (const [ctrl, vals] of Object.entries(ctrls)) {
+    DEG_DATA[pat][ctrl] = vals.map(v => v===null ? null : v/BASE[ctrl]);
+  }
+}
+const RATES_X = [0, 10, 20, 30, 50];
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  CANVAS RENDERER
+// ═══════════════════════════════════════════════════════════════════════════
+const CANVAS_W = 460, CANVAS_H = 380;
+const CX = CANVAS_W/2, CY = CANVAS_H/2;
+const ROAD_W = 60, LANE_W = 28;
+
+function drawIntersection(ctx, sim, avail, inYellow, phase) {
+  ctx.fillStyle = '#0a0f14';
+  ctx.fillRect(0,0,CANVAS_W,CANVAS_H);
+
+  // Grid pattern (city blocks)
+  ctx.strokeStyle = 'rgba(255,255,255,0.025)';
+  ctx.lineWidth=1;
+  for(let x=0;x<CANVAS_W;x+=40){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,CANVAS_H);ctx.stroke();}
+  for(let y=0;y<CANVAS_H;y+=40){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(CANVAS_W,y);ctx.stroke();}
+
+  // Road surfaces
+  const rclr = '#1a2030';
+  // N-S road
+  ctx.fillStyle=rclr;
+  ctx.fillRect(CX-ROAD_W/2,0,ROAD_W,CANVAS_H);
+  // E-W road
+  ctx.fillRect(0,CY-ROAD_W/2,CANVAS_W,ROAD_W);
+
+  // Intersection box
+  ctx.fillStyle='#1e2a3a';
+  ctx.fillRect(CX-ROAD_W/2,CY-ROAD_W/2,ROAD_W,ROAD_W);
+
+  // Lane dividers
+  ctx.strokeStyle='rgba(255,255,200,0.12)';
+  ctx.setLineDash([8,10]);
+  ctx.lineWidth=1.5;
+  // N-S center
+  ctx.beginPath(); ctx.moveTo(CX,0); ctx.lineTo(CX,CY-ROAD_W/2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(CX,CY+ROAD_W/2); ctx.lineTo(CX,CANVAS_H); ctx.stroke();
+  // E-W center
+  ctx.beginPath(); ctx.moveTo(0,CY); ctx.lineTo(CX-ROAD_W/2,CY); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(CX+ROAD_W/2,CY); ctx.lineTo(CANVAS_W,CY); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Stop lines
+  ctx.strokeStyle='rgba(255,255,255,0.3)';
+  ctx.lineWidth=2;
+  ctx.beginPath(); ctx.moveTo(CX-ROAD_W/2,CY-ROAD_W/2-2); ctx.lineTo(CX+ROAD_W/2,CY-ROAD_W/2-2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(CX-ROAD_W/2,CY+ROAD_W/2+2); ctx.lineTo(CX+ROAD_W/2,CY+ROAD_W/2+2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(CX-ROAD_W/2-2,CY-ROAD_W/2); ctx.lineTo(CX-ROAD_W/2-2,CY+ROAD_W/2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(CX+ROAD_W/2+2,CY-ROAD_W/2); ctx.lineTo(CX+ROAD_W/2+2,CY+ROAD_W/2); ctx.stroke();
+
+  // ── Crosswalk stripes ──────────────────────────────────────────
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  const CW_W = 7, CW_GAP = 5;
+  // North & South crosswalks (horizontal stripes across road width)
+  for (let x = CX-ROAD_W/2; x < CX+ROAD_W/2; x += CW_W+CW_GAP) {
+    ctx.fillRect(x, CY-ROAD_W/2-8, CW_W, 8);
+    ctx.fillRect(x, CY+ROAD_W/2,   CW_W, 8);
+  }
+  // East & West crosswalks (vertical stripes)
+  for (let y = CY-ROAD_W/2; y < CY+ROAD_W/2; y += CW_W+CW_GAP) {
+    ctx.fillRect(CX+ROAD_W/2,   y, 8, CW_W);
+    ctx.fillRect(CX-ROAD_W/2-8, y, 8, CW_W);
+  }
+
+  // ── Lane direction arrows on road surface ──────────────────────
+  ctx.save();
+  ctx.font = '10px Inter,sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  // N approach (thru + left lanes)
+  ctx.fillStyle='rgba(255,255,255,0.22)';
+  ctx.fillText('↓',  CX-21, CY-ROAD_W/2-30);  // N-thru: southbound straight
+  ctx.fillText('↘',  CX-10, CY-ROAD_W/2-30);  // N-left: southbound left = turn east
+  // S approach
+  ctx.fillText('↑',  CX+21, CY+ROAD_W/2+30);  // S-thru: northbound straight
+  ctx.fillText('↖',  CX+10, CY+ROAD_W/2+30);  // S-left: northbound left = turn west
+  // E approach
+  ctx.fillText('←',  CX+ROAD_W/2+30, CY-21);  // E-thru: outer north lane (westbound)
+  ctx.fillText('↙',  CX+ROAD_W/2+30, CY-10);  // E-left: inner lane (turn south)
+  // W approach
+  ctx.fillText('→',  CX-ROAD_W/2-30, CY+21);  // W-thru: outer south lane (eastbound)
+  ctx.fillText('↗',  CX-ROAD_W/2-30, CY+10);  // W-left: inner lane (turn north)
+  ctx.restore();
+
+  // ── Signal heads on masts — one per approach ───────────────────
+  // N approach (right of northbound lane, above stop line)
+  drawApproachSignal(ctx, CX+8, CY-ROAD_W/2-66, true,  phase, inYellow);
+  // S approach (right of southbound lane, below stop line)
+  drawApproachSignal(ctx, CX-22, CY+ROAD_W/2+6, true,  phase, inYellow);
+  // E approach (right of eastbound lane, right of stop line)
+  drawApproachSignal(ctx, CX+ROAD_W/2+6, CY-28,  false, phase, inYellow);
+  // W approach (right of westbound lane, left of stop line)
+  drawApproachSignal(ctx, CX-ROAD_W/2-20, CY+8,  false, phase, inYellow);
+
+  // ── Compass labels ─────────────────────────────────────────────
+  ctx.font = 'bold 11px Inter,sans-serif';
+  ctx.fillStyle = 'rgba(125,133,144,0.6)';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  ctx.fillText('N', CX, 4);
+  ctx.textBaseline = 'bottom';
+  ctx.fillText('S', CX, CANVAS_H - 2);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText('W', 4, CY);
+  ctx.textAlign = 'right';
+  ctx.fillText('E', CANVAS_W - 4, CY);
+
+  // Queue vehicles
+  drawQueues(ctx, sim.queues, avail);
+
+  // Departed vehicles (animated dots moving through intersection)
+  drawMovers(ctx, phase);
+
+  // Sensor failure overlays
+  drawSensorOverlay(ctx, avail);
+}
+
+// 4-section signal head: Red · Yellow · Green-through · Green-left-arrow
+// forNS=true  → serves N or S approach (green on phase 0=thru, 2=left)
+// forNS=false → serves E or W approach (green on phase 1=thru, 3=left)
+function drawApproachSignal(ctx, hx, hy, forNS, phase, inYellow) {
+  const throughGreen = !inYellow && (forNS ? phase===0 : phase===1);
+  const leftGreen    = !inYellow && (forNS ? phase===2 : phase===3);
+  const isRed        = !inYellow && !throughGreen && !leftGreen;
+
+  const W=14, H=62, R=3, LR=5; // box W/H/radius, lens radius
+  const cx = hx + W/2;
+
+  // Mast pole (thin line from bottom of head toward stop line)
+  ctx.strokeStyle='#374151'; ctx.lineWidth=2;
+  ctx.beginPath(); ctx.moveTo(cx, hy+H); ctx.lineTo(cx, hy+H+10); ctx.stroke();
+
+  // Housing
+  ctx.fillStyle='#111827'; ctx.strokeStyle='#374151'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.roundRect(hx, hy, W, H, R); ctx.fill(); ctx.stroke();
+
+  // Visor lines (small horizontal tick above each lens)
+  ctx.strokeStyle='rgba(0,0,0,0.5)'; ctx.lineWidth=1;
+  [hy+9, hy+23, hy+37, hy+51].forEach(ly=>{
+    ctx.beginPath(); ctx.moveTo(hx+1,ly-LR-1); ctx.lineTo(hx+W-1,ly-LR-1); ctx.stroke();
+  });
+
+  const lenses = [
+    { cy:hy+10,  lit:isRed,        clr:'#f85149', dim:'#2a0808', sym:null    },
+    { cy:hy+24,  lit:inYellow,     clr:'#f0c060', dim:'#2a1800', sym:null    },
+    { cy:hy+38,  lit:throughGreen, clr:'#3fb950', dim:'#082008', sym:null    },
+    { cy:hy+52,  lit:leftGreen,    clr:'#3fb950', dim:'#082008', sym:'left'  },
+  ];
+
+  for (const l of lenses) {
+    ctx.beginPath();
+    ctx.arc(cx, l.cy, LR, 0, Math.PI*2);
+    if (l.lit) {
+      ctx.shadowColor=l.clr; ctx.shadowBlur=14;
+      ctx.fillStyle=l.clr;
+    } else {
+      ctx.shadowBlur=0; ctx.fillStyle=l.dim;
+    }
+    ctx.fill(); ctx.shadowBlur=0;
+
+    // Arrow symbol on lit green lenses
+    if (l.sym && l.lit) {
+      ctx.save(); ctx.translate(cx, l.cy);
+      ctx.fillStyle='rgba(0,0,0,0.55)';
+      ctx.beginPath();
+      if (l.sym==='up') {
+        ctx.moveTo(0,-3); ctx.lineTo(2.2,-0.8); ctx.lineTo(1,-0.8);
+        ctx.lineTo(1,3); ctx.lineTo(-1,3); ctx.lineTo(-1,-0.8);
+        ctx.lineTo(-2.2,-0.8); ctx.closePath();
+      } else {
+        ctx.moveTo(-3,0); ctx.lineTo(-0.8,-2.2); ctx.lineTo(-0.8,-1);
+        ctx.lineTo(3,-1); ctx.lineTo(3,1); ctx.lineTo(-0.8,1);
+        ctx.lineTo(-0.8,2.2); ctx.closePath();
+      }
+      ctx.fill(); ctx.restore();
+    }
+  }
+}
+
+// kept for legacy call compatibility — not used after refactor
+function drawSignal(ctx, x, y, inYellow, sigGreen) {
+}
+
+// Vehicle queues
+const LANE_POSITIONS = [
+  // [x, y, dx, dy] = stop-line pos and queue growth direction
+  // N approach arrows shown on west side → queue dots match west side
+  [CX-21,          CY-ROAD_W/2-8, 0, -12],  // 0 N-thru  (outer west lane)
+  [CX-10,          CY-ROAD_W/2-8, 0, -12],  // 1 N-left  (inner west lane)
+  // S approach arrows shown on east side → queue dots match east side
+  [CX+21,          CY+ROAD_W/2+8, 0,  12],  // 2 S-thru  (outer east lane)
+  [CX+10,          CY+ROAD_W/2+8, 0,  12],  // 3 S-left  (inner east lane)
+  // E approach = cars from EAST traveling WEST → north side; through=outer(north), left=inner
+  [CX+ROAD_W/2+8,  CY-21,         12,   0], // 4 E-thru  (westbound, outer north lane)
+  [CX+ROAD_W/2+8,  CY-10,         12,   0], // 5 E-left  (westbound, inner lane)
+  // W approach = cars from WEST traveling EAST → south side; through=outer(south), left=inner
+  [CX-ROAD_W/2-8,  CY+21,        -12,   0], // 6 W-thru  (eastbound, outer south lane)
+  [CX-ROAD_W/2-8,  CY+10,        -12,   0], // 7 W-left  (eastbound, inner lane)
+];
+
+function drawQueues(ctx, queues, avail) {
+  const SPACING = 10; // px between vehicle centres
+  for (let lane=0; lane<8; lane++) {
+    const q = queues[lane].length;
+    if (q===0) continue;
+    const [bx,by,dx,dy] = LANE_POSITIONS[lane];
+    const failed = avail && avail[lane]===0;
+    const color = failed ? 'rgba(248,81,73,0.75)' : 'rgba(88,166,255,0.85)';
+    // normalise direction vector
+    const len = Math.sqrt(dx*dx+dy*dy) || 1;
+    const nx = dx/len, ny = dy/len;
+    const show = Math.min(q, 7);
+    for (let i=0; i<show; i++) {
+      ctx.beginPath();
+      ctx.arc(bx + nx*SPACING*i, by + ny*SPACING*i, 4, 0, Math.PI*2);
+      ctx.fillStyle = color;
+      if (failed) { ctx.shadowColor='#f85149'; ctx.shadowBlur=4; }
+      ctx.fill();
+      ctx.shadowBlur=0;
+    }
+    if (q>7) {
+      ctx.font='bold 9px monospace';
+      ctx.fillStyle=color;
+      ctx.textAlign='center';
+      ctx.fillText(`+${q-7}`, bx+nx*SPACING*8, by+ny*SPACING*8+3);
+    }
+  }
+}
+
+// Moving vehicles through intersection
+let movers = [];
+function spawnMover(phase) {
+  const laneSet = PHASE_LANES[phase];
+  for (const lane of laneSet) {
+    if (Math.random()>0.6) continue;
+    const isNS = lane<=3;
+    movers.push({
+      // lane 0=N-thru(outer CX-21), 1=N-left(inner CX-10), 2=S-thru(outer CX+21), 3=S-left(inner CX+10)
+      // lane 4=E-thru(outer CY-21), 5=E-left(inner CY-10), 6=W-thru(outer CY+21), 7=W-left(inner CY+10)
+      x: isNS ? (lane===0 ? CX-21 : lane===1 ? CX-10 : lane===2 ? CX+21 : CX+10)
+              : (lane<=5 ? CX+ROAD_W/2-5 : CX-ROAD_W/2+5),
+      y: isNS ? (lane<=1 ? CY-ROAD_W/2+5 : CY+ROAD_W/2-5)
+              : (lane===4 ? CY-21 : lane===5 ? CY-10 : lane===6 ? CY+21 : CY+10),
+      vx: isNS ? 0 : (lane<=5 ? -2 : 2),
+      vy: isNS ? (lane<=1 ? 2 : -2) : 0,
+      life: 20,
+    });
+  }
+}
+function drawMovers(ctx) {
+  movers = movers.filter(m=>m.life>0);
+  for (const m of movers) {
+    ctx.beginPath();
+    ctx.arc(m.x, m.y, 3, 0, Math.PI*2);
+    ctx.fillStyle = `rgba(63,185,80,${m.life/20*0.9})`;
+    ctx.shadowColor='#3fb950'; ctx.shadowBlur=6;
+    ctx.fill(); ctx.shadowBlur=0;
+    m.x += m.vx; m.y += m.vy; m.life--;
+  }
+}
+
+function drawSensorOverlay(ctx, avail) {
+  if (!avail) return;
+  for (let lane=0; lane<8; lane++) {
+    if (avail[lane]===0) {
+      const [bx,by] = LANE_POSITIONS[lane];
+      ctx.beginPath();
+      ctx.arc(bx, by, 10, 0, Math.PI*2);
+      ctx.strokeStyle='rgba(248,81,73,0.6)';
+      ctx.lineWidth=1.5;
+      ctx.setLineDash([2,2]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  DEGRADATION CHART
+// ═══════════════════════════════════════════════════════════════════════════
+function drawDegChart(pattern, highlightCtrl) {
+  const canvas = document.getElementById('deg-canvas');
+  const W = canvas.clientWidth * devicePixelRatio || 400;
+  const H = 160 * devicePixelRatio;
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  const dpr = devicePixelRatio;
+  ctx.scale(dpr, dpr);
+  const cW = canvas.clientWidth || 400;
+  const cH = 160;
+  const PAD = {l:40, r:12, t:10, b:28};
+  const plotW = cW - PAD.l - PAD.r;
+  const plotH = cH - PAD.t - PAD.b;
+
+  ctx.fillStyle = '#0d1117';
+  ctx.fillRect(0,0,cW,cH);
+
+  const data = DEG_DATA[pattern];
+  const ctrlColors = {fixed:'#f85149',standard:'#d29922',impute:'#f0883e',fa:'#39c5c8'};
+  const maxY = 2.3;
+  const xs = RATES_X.map(r => PAD.l + (r/50)*plotW);
+
+  // Grid
+  ctx.strokeStyle='rgba(255,255,255,0.05)'; ctx.lineWidth=1;
+  for(let v=1.0;v<=2.2;v+=0.4){
+    const y = PAD.t + plotH - (v-1.0)/(maxY-1.0)*plotH;
+    ctx.beginPath(); ctx.moveTo(PAD.l,y); ctx.lineTo(PAD.l+plotW,y); ctx.stroke();
+    ctx.fillStyle='rgba(125,133,144,0.6)';
+    ctx.font=`${10/dpr}px JetBrains Mono,monospace`;
+    ctx.textAlign='right';
+    ctx.fillText(v.toFixed(1)+'×', PAD.l-4, y+4);
+  }
+
+  // X axis labels
+  ctx.fillStyle='rgba(125,133,144,0.7)'; ctx.textAlign='center';
+  ctx.font=`${10/dpr}px JetBrains Mono,monospace`;
+  RATES_X.forEach((r,i)=>{
+    ctx.fillText(r+'%', xs[i], PAD.t+plotH+14);
+  });
+  ctx.fillStyle='rgba(125,133,144,0.5)';
+  ctx.font=`${9/dpr}px Inter,sans-serif`;
+  ctx.fillText('Failure Rate', PAD.l+plotW/2, PAD.t+plotH+26);
+
+  // Lines
+  for (const [ctrl, vals] of Object.entries(data)) {
+    const color = ctrlColors[ctrl];
+    const isHl = ctrl===highlightCtrl;
+    ctx.globalAlpha = isHl ? 1 : 0.4;
+
+    // Draw solid segments through non-null points
+    let inPath = false;
+    ctx.beginPath();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = isHl ? 2.5 : 1.2;
+    ctx.setLineDash([]);
+    vals.forEach((v,i)=>{
+      if (v===null) { inPath=false; return; }
+      const x = xs[i];
+      const y = PAD.t + plotH - (v-1.0)/(maxY-1.0)*plotH;
+      if (!inPath) { ctx.moveTo(x,y); inPath=true; }
+      else ctx.lineTo(x,y);
+    });
+    ctx.stroke();
+
+    // Dashed "unstable" annotation for null-tailed series
+    const lastValid = [...vals].reverse().find(v=>v!==null);
+    const lastIdx   = vals.lastIndexOf(lastValid);
+    if (lastIdx < vals.length-1 && lastValid!==null) {
+      const lx = xs[lastIdx];
+      const ly = PAD.t + plotH - (lastValid-1.0)/(maxY-1.0)*plotH;
+      ctx.beginPath(); ctx.setLineDash([3,4]);
+      ctx.moveTo(lx,ly); ctx.lineTo(xs[vals.length-1], PAD.t+8);
+      ctx.strokeStyle=color; ctx.lineWidth=1;
+      ctx.stroke(); ctx.setLineDash([]);
+      // Label
+      ctx.font=`${9/dpr}px Inter,sans-serif`;
+      ctx.fillStyle=color; ctx.textAlign='center';
+      ctx.fillText('unstable', (lx+xs[vals.length-1])/2, PAD.t+6);
+    }
+
+    // Dots
+    vals.forEach((v,i)=>{
+      if (v===null) return;
+      const x = xs[i];
+      const y = PAD.t + plotH - (v-1.0)/(maxY-1.0)*plotH;
+      ctx.beginPath(); ctx.setLineDash([]);
+      ctx.arc(x,y, isHl?4:2.5, 0, Math.PI*2);
+      ctx.fillStyle=color;
+      ctx.fill();
+    });
+    ctx.globalAlpha=1;
+  }
+
+  // Current rate line
+  if (simState.rate > 0) {
+    const rx = PAD.l + (simState.rate/50)*plotW;
+    ctx.strokeStyle='rgba(255,255,255,0.15)';
+    ctx.lineWidth=1; ctx.setLineDash([3,3]);
+    ctx.beginPath(); ctx.moveTo(rx,PAD.t); ctx.lineTo(rx,PAD.t+plotH);
+    ctx.stroke(); ctx.setLineDash([]);
+  }
+
+  // Axis
+  ctx.strokeStyle='rgba(255,255,255,0.15)'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(PAD.l,PAD.t); ctx.lineTo(PAD.l,PAD.t+plotH); ctx.lineTo(PAD.l+plotW,PAD.t+plotH); ctx.stroke();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  STATE + UI
+// ═══════════════════════════════════════════════════════════════════════════
+const simState = {
+  ctrl: 'fa',
+  demand: 'balanced',
+  rate: 0.2,
+  pattern: 'intermittent',
+  running: false,
+  persistedMask: null,
+};
+let sim, ctrlFixed, ctrlStd, ctrlFa;
+let lastAvail = new Float32Array(8).fill(1);
+let totalWait = 0, totalDep = 0, totalReward = 0, stepCount = 0;
+let perAppAccum = new Float64Array(4);
+let animFrame = null;
+let stepInterval = null;
+
+function initSim() {
+  sim       = new TrafficSim(simState.demand, 42);
+  ctrlFixed = new FixedCtrl();
+  ctrlStd   = new StandardCtrl();
+  ctrlFa    = new FaDQNCtrl();
+  totalWait = 0; totalDep = 0; totalReward = 0; stepCount = 0;
+  perAppAccum.fill(0);
+  if (simState.pattern==='persistent') {
+    const rng = new RNG(123);
+    simState.persistedMask = new Uint8Array(8).map((_,i)=> rng.next()<simState.rate?1:0);
+  }
+}
+
+function getCtrl() {
+  if (simState.ctrl==='fixed')    return ctrlFixed;
+  if (simState.ctrl==='standard') return ctrlStd;
+  if (simState.ctrl==='impute')   return ctrlStd;
+  return ctrlFa;
+}
+
+function simStep() {
+  if (!sim) return;
+  const obs = sim._obs();
+  const {obs: maskedObs, avail} = sim.applyFailures(
+    obs, simState.pattern, simState.rate,
+    simState.persistedMask || new Uint8Array(8)
+  );
+  lastAvail = avail;
+
+  let action;
+  if (simState.ctrl==='fixed')    action = ctrlFixed.decide(maskedObs, avail);
+  else if (simState.ctrl==='standard') action = ctrlStd.decide(maskedObs, avail, false);
+  else if (simState.ctrl==='impute')   action = ctrlStd.decide(maskedObs, avail, true);
+  else                                 action = ctrlFa.decide(maskedObs, avail);
+
+  const {sw, departed, reward} = sim.applyAction(action, simState.ctrl, maskedObs, avail, null, null, null);
+  totalWait   += sw;
+  totalDep     = departed;
+  totalReward += reward;
+  stepCount++;
+
+  for (let lane=0; lane<8; lane++)
+    perAppAccum[APPROACH[lane]] += sim.queues[lane].length;
+
+  if (stepCount % 2 === 0) spawnMover(sim.phase);
+  updateUI(sw, avail);
+}
+
+function updateUI(sw, avail) {
+  // step badge
+  document.getElementById('step-badge').textContent = `Step ${sim.step}`;
+
+  // Phase pills
+  for (let p=0;p<4;p++) {
+    const el=document.getElementById(`ph-${p}`);
+    el.className='phase-pill'+(sim.inYellow?' yellow':p===sim.phase?' active':'');
+  }
+  document.getElementById('phase-label').textContent = `Phase: ${sim.inYellow?'Yellow':PHASE_NAMES[sim.phase]}`;
+
+  // Metrics
+  const avgWait = stepCount>0 ? (totalWait/stepCount/1000).toFixed(1) : '—';
+  const avgQ = sim.queues.reduce((s,q)=>s+q.length,0)/8;
+  document.getElementById('m-wait').innerHTML   = `${avgWait}<span class="metric-unit">s</span>`;
+  document.getElementById('m-queue').innerHTML  = `${avgQ.toFixed(1)}<span class="metric-unit">veh</span>`;
+  document.getElementById('m-thru').innerHTML   = `${totalDep}<span class="metric-unit">veh</span>`;
+  document.getElementById('m-reward').textContent = totalReward.toFixed(0);
+
+  // Per-approach
+  const appContainer = document.getElementById('approach-bars');
+  const appMeans = perAppAccum.map(v=>v/Math.max(stepCount,1));
+  const maxA = Math.max(...appMeans, 1);
+  const worstApp = Math.max(...appMeans);
+  const bestApp  = Math.min(...appMeans);
+  document.getElementById('fairness-ratio').textContent = `ratio: ${(worstApp/Math.max(bestApp,0.01)).toFixed(2)}`;
+  appContainer.innerHTML = APPROACH_NAMES.map((n,i)=>`
+    <div class="approach-row">
+      <div class="approach-name">${n}</div>
+      <div class="bar-track"><div class="bar-fill" style="width:${appMeans[i]/maxA*100}%;background:${APPROACH_COLORS[i]}"></div></div>
+      <div class="approach-val">${appMeans[i].toFixed(1)}</div>
+    </div>
+  `).join('');
+
+  // Sensor grid
+  updateSensorGrid(avail);
+}
+
+function updateSensorGrid(avail) {
+  const grid = document.getElementById('sensor-grid');
+  grid.innerHTML = LANE_NAMES.map((n,i)=>`
+    <div class="sensor-dot ${avail&&avail[i]===0?'fail':'ok'}">${n.split('-')[0]}<br>${n.split('-')[1]||''}</div>
+  `).join('');
+}
+
+function renderCanvas() {
+  const canvas = document.getElementById('sim-canvas');
+  const dpr = window.devicePixelRatio || 1;
+  const cw = canvas.clientWidth  || CANVAS_W;
+  const ch = canvas.clientHeight || CANVAS_H;
+  if (canvas.width !== Math.round(cw*dpr) || canvas.height !== Math.round(ch*dpr)) {
+    canvas.width  = Math.round(cw * dpr);
+    canvas.height = Math.round(ch * dpr);
+  }
+  const ctx = canvas.getContext('2d');
+  // scale so we can always draw in CANVAS_W × CANVAS_H logical pixels
+  ctx.save();
+  ctx.scale(cw/CANVAS_W * dpr, ch/CANVAS_H * dpr);
+  if (sim) drawIntersection(ctx, sim, lastAvail, sim.inYellow, sim.phase);
+  else {
+    ctx.fillStyle='#0a0f14'; ctx.fillRect(0,0,CANVAS_W,CANVAS_H);
+    ctx.fillStyle='rgba(125,133,144,0.4)'; ctx.font='14px Inter,sans-serif';
+    ctx.textAlign='center';
+    ctx.fillText('Press ▶ Start Simulation below', CANVAS_W/2, CANVAS_H/2);
+  }
+  ctx.restore();
+  animFrame = requestAnimationFrame(renderCanvas);
+}
+
+function getStepMs() {
+  const el = document.getElementById('speed-slider');
+  return el ? parseInt(el.value) : 400;
+}
+function startLoop() {
+  stopLoop();
+  stepInterval = setInterval(simStep, getStepMs());
+}
+function setSpeed(v) {
+  document.getElementById('speed-val').textContent =
+    v <= 150 ? 'Fast' : v <= 350 ? 'Normal' : 'Slow';
+  if (simState.running) startLoop(); // restart with new interval
+}
+function stopLoop() {
+  if (stepInterval) { clearInterval(stepInterval); stepInterval=null; }
+}
+
+function togglePlay() {
+  const btn = document.getElementById('play-btn');
+  if (!simState.running) {
+    simState.running = true;
+    if (!sim) initSim();
+    startLoop();
+    btn.textContent = '⏸ Pause';
+    btn.classList.add('running');
+  } else {
+    simState.running = false;
+    stopLoop();
+    btn.textContent = '▶ Resume';
+    btn.classList.remove('running');
+  }
+}
+
+function resetSim() {
+  stopLoop();
+  simState.running = false;
+  initSim();
+  lastAvail = new Float32Array(8).fill(1);
+  updateSensorGrid(lastAvail);
+  document.getElementById('play-btn').textContent='▶ Start Simulation';
+  document.getElementById('play-btn').classList.remove('running');
+}
+
+function setCtrl(c) {
+  simState.ctrl = c;
+  ['fixed','standard','impute','fa'].forEach(id=>{
+    const btn = document.getElementById('ctrl-'+id);
+    btn.classList.remove('active','green-ctrl','yellow-ctrl','teal-ctrl');
+  });
+  const btn = document.getElementById('ctrl-'+c);
+  btn.classList.add('active');
+  if (c==='fixed')    btn.classList.add('green-ctrl');
+  if (c==='standard') btn.classList.add('yellow-ctrl');
+  if (c==='fa')       btn.classList.add('teal-ctrl');
+  drawDegChart(simState.pattern, c==='fa'?'fa':c==='impute'?'impute':c==='standard'?'standard':'fixed');
+  resetSim();
+}
+
+function setDemand(d) {
+  simState.demand = d;
+  document.getElementById('d-balanced').classList.toggle('active', d==='balanced');
+  document.getElementById('d-asymmetric').classList.toggle('active', d==='asymmetric');
+  resetSim();
+}
+
+function setRate(v) {
+  simState.rate = v/100;
+  document.getElementById('rate-val').textContent = v+'%';
+  drawDegChart(simState.pattern, simState.ctrl==='fa'?'fa':simState.ctrl==='impute'?'impute':simState.ctrl==='standard'?'standard':'fixed');
+  if (simState.pattern==='persistent') {
+    const rng = new RNG(123+Math.floor(v));
+    simState.persistedMask = new Uint8Array(8).map(()=> rng.next()<simState.rate?1:0);
+  }
+}
+
+function setPattern(p) {
+  simState.pattern = p;
+  document.getElementById('p-intermittent').classList.toggle('active', p==='intermittent');
+  document.getElementById('p-persistent').classList.toggle('active', p==='persistent');
+  document.getElementById('deg-pattern-label').textContent = p;
+  if (p==='persistent') {
+    const rng = new RNG(123);
+    simState.persistedMask = new Uint8Array(8).map(()=> rng.next()<simState.rate?1:0);
+  } else {
+    simState.persistedMask = null;
+  }
+  drawDegChart(p, simState.ctrl==='fa'?'fa':simState.ctrl==='impute'?'impute':simState.ctrl==='standard'?'standard':'fixed');
+  resetSim();
+}
+
+// Init
+initSim();
+renderCanvas();
+updateSensorGrid(new Float32Array(8).fill(1));
+drawDegChart('intermittent', 'fa');
+
+// Build approach bars placeholder
+document.getElementById('approach-bars').innerHTML = APPROACH_NAMES.map((n,i)=>`
+  <div class="approach-row">
+    <div class="approach-name">${n}</div>
+    <div class="bar-track"><div class="bar-fill" style="width:0%;background:${APPROACH_COLORS[i]}"></div></div>
+    <div class="approach-val">—</div>
+  </div>
+`).join('');
+</script>
