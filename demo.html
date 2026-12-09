@@ -381,7 +381,7 @@ input[type=range]::-webkit-slider-thumb {
           <div class="ctrl-group">
             <div class="ctrl-label">Demand Scenario</div>
             <div class="toggle-row">
-              <button class="toggle-btn active" id="d-balanced"  onclick="setDemand('balanced')">Balanced</button>
+              <button class="toggle-btn active" id="d-balanced"  onclick="setDemand('balanced')">NYC Real (Staten Island)</button>
               <button class="toggle-btn"         id="d-asymmetric" onclick="setDemand('asymmetric')">Asymmetric (N-S heavy)</button>
             </div>
           </div>
@@ -515,7 +515,8 @@ const YELLOW_STEPS = 1;
 
 function getRatesByDemand(demand) {
   if (demand === 'balanced')
-    return [0.30,0.10,0.30,0.10,0.30,0.10,0.30,0.10];
+    // NYC DOT segment 15540 (Beach St, Staten Island): NB=90.6, SB=158.6, EB=126.1, WB=169.0 veh/hr, 75/25 split, 5s step
+    return [0.0944,0.0315,0.1652,0.0551,0.1314,0.0438,0.1760,0.0587];
   else
     return [0.55,0.15,0.55,0.15,0.10,0.03,0.10,0.03];
 }
