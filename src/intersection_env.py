@@ -69,6 +69,10 @@ class TrafficEnv:
             # ~0.3 veh/step on all approaches
             self.arrival_rates = np.array([0.30, 0.10, 0.30, 0.10,
                                            0.30, 0.10, 0.30, 0.10])
+        elif self.demand == "real":
+            # Real NYC DOT counts — segment 15540 (Beach St, Staten Island)
+            from src.data_loader import fetch_arrival_rates
+            self.arrival_rates = fetch_arrival_rates(self.step_duration)
         else:  # asymmetric: N-S heavy, E-W light
             self.arrival_rates = np.array([0.55, 0.15, 0.55, 0.15,
                                            0.10, 0.03, 0.10, 0.03])
